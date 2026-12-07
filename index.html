@@ -1,0 +1,1061 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>香港巴士模擬器 HK Bus Simulator</title>
+  <link rel="icon" type="image/png" href="icon.png" />
+  <link rel="apple-touch-icon" href="icon.png" />
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #151f36;
+      --panel-border: rgba(255, 255, 255, 0.12);
+      --led-bg: #140d00;
+      --led-amber: #ff9f1a;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --red: #ef4444;
+      --text: #f8fafc;
+      --sub: #94a3b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang HK", "Noto Sans TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    .app {
+      width: 100%;
+      max-width: 480px;
+      height: 100dvh;
+      margin: 0 auto;
+      padding: max(8px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 7px;
+    }
+
+    /* 頂部控制列 */
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .route-select {
+      background: var(--panel);
+      color: var(--text);
+      border: 1.5px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 6px 9px;
+      font-size: 13px;
+      font-weight: 800;
+      outline: none;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .toggle-pill {
+      background: var(--panel);
+      color: var(--text);
+      border: 1.5px solid var(--panel-border);
+      border-radius: 999px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.18s, border-color 0.18s;
+    }
+
+    .toggle-pill.on {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: var(--accent);
+      color: #7dd3fc;
+    }
+
+    /* 車頭橙色 LED 電牌 + 車廂報站顯示屏 */
+    .led-housing {
+      background: #07090e;
+      border: 3px solid #283552;
+      border-radius: 14px;
+      padding: 8px 11px;
+      box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.9), 0 6px 16px rgba(0, 0, 0, 0.4);
+    }
+
+    .led-top-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(255, 159, 26, 0.22);
+      padding-bottom: 5px;
+      margin-bottom: 6px;
+    }
+
+    .led-route-num {
+      font-size: 26px;
+      font-weight: 900;
+      color: var(--led-amber);
+      text-shadow: 0 0 10px rgba(255, 159, 26, 0.85);
+      letter-spacing: 1px;
+    }
+
+    .led-dest {
+      text-align: right;
+    }
+
+    .led-dest-main {
+      font-size: 16px;
+      font-weight: 900;
+      color: var(--led-amber);
+      text-shadow: 0 0 8px rgba(255, 159, 26, 0.75);
+    }
+
+    .led-dest-sub {
+      font-size: 11px;
+      color: #fbbf24;
+      opacity: 0.85;
+    }
+
+    .next-stop-screen {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--led-bg);
+      border-radius: 8px;
+      padding: 6px 10px;
+      border: 1px solid rgba(255, 159, 26, 0.28);
+    }
+
+    .next-stop-txt {
+      font-size: 15px;
+      font-weight: 900;
+      color: #fde047;
+      text-shadow: 0 0 6px rgba(253, 224, 71, 0.5);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .stop-bell-lamp {
+      font-size: 11px;
+      font-weight: 900;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: #2a1215;
+      color: #7f1d1d;
+      border: 1px solid #451a1f;
+      letter-spacing: 0.5px;
+      flex-shrink: 0;
+    }
+
+    .stop-bell-lamp.lit {
+      background: #dc2626;
+      color: #ffffff;
+      border-color: #fca5a5;
+      box-shadow: 0 0 12px #ef4444;
+      animation: lampPulse 0.7s infinite alternate;
+    }
+
+    @keyframes lampPulse {
+      from { opacity: 0.85; }
+      to { opacity: 1; transform: scale(1.04); }
+    }
+
+    /* 擋風玻璃行車視野 */
+    .windshield {
+      position: relative;
+      flex: 1;
+      min-height: 155px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 3px solid #1e293b;
+      background: linear-gradient(180deg, #0f172a 0%, #1e3a5f 52%, #1f2937 53%, #111827 100%);
+      box-shadow: inset 0 6px 20px rgba(0,0,0,0.6);
+    }
+
+    .city-skyline {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 18%;
+      height: 35%;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-around;
+      padding: 0 10px;
+      pointer-events: none;
+      opacity: 0.85;
+    }
+
+    .bldg {
+      width: 11%;
+      background: #0b1325;
+      border-top: 2px solid #38bdf8;
+      position: relative;
+    }
+
+    .neon-sign {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 2px 4px;
+      border-radius: 4px;
+      font-size: 9px;
+      font-weight: 900;
+      border: 1px solid #f43f5e;
+      color: #fda4af;
+      box-shadow: 0 0 8px rgba(244, 63, 94, 0.7);
+      white-space: nowrap;
+    }
+
+    .neon-sign.cyan {
+      border-color: #22d3ee;
+      color: #a5f3fc;
+      box-shadow: 0 0 8px rgba(34, 211, 238, 0.7);
+    }
+
+    /* 動態馬路標線與巴士站牌 */
+    .road-area {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 47%;
+      background: linear-gradient(180deg, #27303f 0%, #161c26 100%);
+      overflow: hidden;
+    }
+
+    .lane-dash {
+      position: absolute;
+      left: 50%;
+      width: 6px;
+      height: 28px;
+      background: #facc15;
+      transform: translateX(-50%);
+      border-radius: 3px;
+    }
+
+    .bus-stop-pole {
+      position: absolute;
+      left: 14%;
+      bottom: 52%;
+      transform-origin: bottom center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      transition: opacity 0.15s;
+    }
+
+    .pole-head {
+      background: #0284c7;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 900;
+      padding: 3px 6px;
+      border-radius: 6px;
+      border: 2px solid #e0f2fe;
+      white-space: nowrap;
+      box-shadow: 0 3px 8px rgba(0,0,0,0.45);
+    }
+
+    .pole-stick {
+      width: 4px;
+      height: 36px;
+      background: #cbd5e1;
+    }
+
+    /* 路線進度條 */
+    .progress-strip {
+      position: absolute;
+      top: 8px;
+      left: 10px;
+      right: 10px;
+      background: rgba(11, 17, 32, 0.78);
+      border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 999px;
+      padding: 5px 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .prog-track {
+      flex: 1;
+      height: 6px;
+      background: rgba(255,255,255,0.16);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .prog-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #38bdf8, #22c55e);
+      transition: width 0.12s linear;
+    }
+
+    /* 字幕提示氣泡 */
+    .subtitle-toast {
+      position: absolute;
+      bottom: 8px;
+      left: 10px;
+      right: 10px;
+      background: rgba(9, 14, 28, 0.88);
+      border: 1px solid rgba(253, 224, 71, 0.45);
+      color: #fef08a;
+      border-radius: 10px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 800;
+      text-align: center;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.22s, transform 0.22s;
+      pointer-events: none;
+    }
+
+    .subtitle-toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* 儀錶板 */
+    .dash-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 13px;
+      padding: 7px 10px;
+      text-align: center;
+    }
+
+    .stat-box span {
+      display: block;
+      font-size: 10px;
+      color: var(--sub);
+      font-weight: 700;
+    }
+
+    .stat-box strong {
+      font-size: 17px;
+      font-weight: 900;
+      color: #ffffff;
+    }
+
+    /* 報站廣播快捷面板 */
+    .pa-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+    }
+
+    .pa-btn {
+      background: #1b2847;
+      color: #e2e8f0;
+      border: 1px solid rgba(125, 211, 252, 0.25);
+      border-radius: 11px;
+      padding: 8px 8px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+
+    .pa-btn:active {
+      transform: scale(0.97);
+      background: #263863;
+    }
+
+    /* 車門 + 油門煞車主控台 */
+    .controls-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1.15fr 1.15fr;
+      gap: 6px;
+    }
+
+    .ctrl-btn {
+      border: none;
+      border-radius: 13px;
+      padding: 12px 6px;
+      font-size: 13px;
+      font-weight: 900;
+      color: #fff;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      box-shadow: 0 4px 0 rgba(0,0,0,0.35);
+    }
+
+    .ctrl-btn:active {
+      transform: translateY(2px);
+      box-shadow: 0 2px 0 rgba(0,0,0,0.35);
+    }
+
+    .door-btn {
+      background: #334155;
+      border: 1.5px solid rgba(255,255,255,0.16);
+    }
+
+    .door-btn.open {
+      background: #d97706;
+      border-color: #fde68a;
+    }
+
+    .brake-btn {
+      background: linear-gradient(180deg, #ef4444, #b91c1c);
+    }
+
+    .gas-btn {
+      background: linear-gradient(180deg, #22c55e, #15803d);
+    }
+
+    .footer-note {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10.5px;
+      color: var(--sub);
+      padding: 0 2px;
+    }
+
+    .link-btn {
+      background: none;
+      border: none;
+      color: #7dd3fc;
+      text-decoration: underline;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 0;
+      cursor: pointer;
+    }
+
+    /* 私隱條款及原創免責聲明彈窗 */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(4, 8, 19, 0.84);
+      backdrop-filter: blur(4px);
+      z-index: 9999;
+      justify-content: center;
+      align-items: center;
+      padding: 16px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 390px;
+      max-height: 85vh;
+      overflow-y: auto;
+      background: #16213a;
+      border: 1.5px solid rgba(125, 211, 252, 0.3);
+      border-radius: 22px;
+      padding: 20px 18px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.65);
+    }
+
+    .modal-card h3 {
+      margin: 0 0 10px;
+      font-size: 18px;
+      color: #fde047;
+      text-align: center;
+    }
+
+    .modal-card h4 {
+      margin: 12px 0 4px;
+      font-size: 13.5px;
+      color: #7dd3fc;
+    }
+
+    .modal-card p, .modal-card li {
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: #cbd5e1;
+      margin: 4px 0;
+    }
+
+    .modal-card ul {
+      padding-left: 18px;
+      margin: 4px 0;
+    }
+
+    .agree-btn {
+      width: 100%;
+      margin-top: 14px;
+      padding: 13px;
+      border: none;
+      border-radius: 14px;
+      background: linear-gradient(90deg, #0284c7, #2563eb);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 900;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- 頂部路線與語音/音效獨立開關 -->
+    <div class="top-bar">
+      <select id="routeSelect" class="route-select" onchange="changeRoute()">
+        <option value="0">1A 尖沙咀碼頭 ➔ 觀塘裕民坊</option>
+        <option value="1">960 屯門建生 ➔ 灣仔會展</option>
+        <option value="2">N21 尖沙咀 ➔ 機場博覽館</option>
+      </select>
+      <button id="voiceToggleBtn" class="toggle-pill on" onclick="toggleVoice()">🗣️ 語音: 開</button>
+      <button id="sfxToggleBtn" class="toggle-pill on" onclick="toggleSfx()">🔔 音效: 開</button>
+      <button class="toggle-pill" onclick="openModal('legalModal')">📜 條款</button>
+    </div>
+
+    <!-- 車頭 LED 電牌與報站屏幕 -->
+    <div class="led-housing">
+      <div class="led-top-row">
+        <div class="led-route-num" id="ledRoute">1A</div>
+        <div class="led-dest">
+          <div class="led-dest-main" id="ledDestZh">觀塘裕民坊</div>
+          <div class="led-dest-sub" id="ledDestEn">KWUN TONG (YUE MAN SQ)</div>
+        </div>
+      </div>
+      <div class="next-stop-screen">
+        <div class="next-stop-txt" id="nextStopDisplay">下一站：尖沙咀碼頭總站</div>
+        <div class="stop-bell-lamp" id="stopLamp">STOP 落車</div>
+      </div>
+    </div>
+
+    <!-- 擋風玻璃行車畫面 -->
+    <div class="windshield">
+      <div class="progress-strip">
+        <span id="distTxt">距站 0m</span>
+        <div class="prog-track"><div class="prog-fill" id="progFill"></div></div>
+        <span id="stopIndexTxt">1 / 6 站</span>
+      </div>
+
+      <div class="city-skyline">
+        <div class="bldg" style="height:78%;"><span class="neon-sign">茶餐廳</span></div>
+        <div class="bldg" style="height:95%;"><span class="neon-sign cyan">大藥房</span></div>
+        <div class="bldg" style="height:66%;"></div>
+        <div class="bldg" style="height:88%;"><span class="neon-sign">海味舖</span></div>
+        <div class="bldg" style="height:72%;"><span class="neon-sign cyan">便利店</span></div>
+      </div>
+
+      <div class="road-area" id="roadArea">
+        <div class="lane-dash" id="dash0" style="top:10%;"></div>
+        <div class="lane-dash" id="dash1" style="top:45%;"></div>
+        <div class="lane-dash" id="dash2" style="top:80%;"></div>
+
+        <div class="bus-stop-pole" id="stopPole">
+          <div class="pole-head" id="poleLabel">巴士站</div>
+          <div class="pole-stick"></div>
+        </div>
+      </div>
+
+      <div class="subtitle-toast" id="subtitleBox"></div>
+    </div>
+
+    <!-- 儀錶板數據 -->
+    <div class="dash-stats">
+      <div class="stat-box">
+        <span>車速 (km/h)</span>
+        <strong id="speedVal">0</strong>
+      </div>
+      <div class="stat-box">
+        <span>車上乘客</span>
+        <strong id="paxVal">12 人</strong>
+      </div>
+      <div class="stat-box">
+        <span>營運評分</span>
+        <strong id="scoreVal">100</strong>
+      </div>
+    </div>
+
+    <!-- 車廂廣播按鈕區（可隨時一鍵播報或靜音只出字幕） -->
+    <div class="pa-grid">
+      <button class="pa-btn" onclick="announceNextStop(true)">📢 報下一站</button>
+      <button class="pa-btn" onclick="playNotice('alight')">🔔 提早撳鐘＋帶齊物品</button>
+      <button class="pa-btn" onclick="playNotice('handrail')">✋ 緊握扶手提示</button>
+      <button class="pa-btn" onclick="playNotice('movein')">🚶 行入車廂中間</button>
+    </div>
+
+    <!-- 車門及油門煞車控制 -->
+    <div class="controls-grid">
+      <button class="ctrl-btn door-btn" id="frontDoorBtn" onclick="toggleFrontDoor()">
+        <span>🚪 頭門</span>
+        <small id="frontDoorState">已關</small>
+      </button>
+      <button class="ctrl-btn door-btn" id="rearDoorBtn" onclick="toggleRearDoor()">
+        <span>🚪 尾門</span>
+        <small id="rearDoorState">已關</small>
+      </button>
+      <button class="ctrl-btn brake-btn" id="brakeBtn">
+        <span>🛑 煞車停站</span>
+        <small>按住減速</small>
+      </button>
+      <button class="ctrl-btn gas-btn" id="gasBtn">
+        <span>⚡ 電門加速</span>
+        <small>按住行車</small>
+      </button>
+    </div>
+
+    <!-- 底部版權與免責聲明連結 -->
+    <div class="footer-note">
+      <span>獨立原創模擬作品 · 非官方專營巴士應用</span>
+      <button class="link-btn" onclick="openModal('legalModal')">私隱條款及免責聲明</button>
+    </div>
+  </div>
+
+  <!-- 私隱條款及原創免責聲明視窗 -->
+  <div class="modal-backdrop" id="legalModal">
+    <div class="modal-card">
+      <h3>📜 私隱條款及免責聲明</h3>
+
+      <h4>1. 原創作品與非關聯免責聲明（防混淆聲明）</h4>
+      <ul>
+        <li>《香港巴士模擬器》（下稱「本遊戲」）為個人獨立開發及設計之原創交通駕駛模擬網頁／應用程式，僅供休閒娛樂與學習用途。</li>
+        <li>本遊戲內之雙層巴士外觀塗裝（銀藍金原創配色）、操作介面、合成音效及報站系統均為獨立創作；遊戲內提及之香港街道或車站名稱僅作地理背景參考。</li>
+        <li><strong>非官方聲明</strong>：本遊戲與香港任何現實專營巴士公司（包括但不限於九龍巴士 KMB、城巴 Citybus、龍運巴士 LWB、新大嶼山巴士 NLB）或任何其他同名模擬器遊戲<strong>概無任何官方關聯、授權、贊助或合作關係</strong>。</li>
+      </ul>
+
+      <h4>2. 私隱政策與個人資料保護</h4>
+      <ul>
+        <li><strong>零個人資料收集</strong>：本遊戲無須註冊帳號，不會收集、上傳或向第三方分享您的姓名、電話、電郵、GPS 定位或通訊錄等個人私隱資料。</li>
+        <li><strong>本機偏好儲存</strong>：遊戲僅於您的裝置瀏覽器本機（LocalStorage）儲存「語音報站開關」、「音效開關」及「已閱條款狀態」，您可隨時清除瀏覽器資料以重設。</li>
+        <li><strong>語音合成機制</strong>：廣東話報站採用您手機系統內置之離線／原生 Web Speech 語音引擎合成播放，不會錄取任何麥克風音訊。</li>
+      </ul>
+
+      <button class="agree-btn" onclick="acceptLegal()">我已閱讀並明白（開始駕駛）</button>
+    </div>
+  </div>
+
+  <script>
+    // ====== 路線資料庫 ======
+    const ROUTES = [
+      {
+        num: "1A",
+        destZh: "觀塘裕民坊",
+        destEn: "KWUN TONG (YUE MAN SQ)",
+        stops: ["尖沙咀碼頭", "半島酒店", "油麻地文明里", "旺角奶路臣街", "太子鐵路站", "九龍城轉車站", "牛頭角下邨", "觀塘裕民坊"]
+      },
+      {
+        num: "960",
+        destZh: "灣仔會展",
+        destEn: "WAN CHAI (HKCEC)",
+        stops: ["屯門建生邨", "屯門市廣場", "西區海底隧道", "中環港澳碼頭", "金鐘太古廣場", "灣仔會展總站"]
+      },
+      {
+        num: "N21",
+        destZh: "機場博覽館",
+        destEn: "AIRPORT (ASIAWORLD-EXPO)",
+        stops: ["尖沙咀天星碼頭", "佐敦道", "美孚轉車站", "青嶼幹線訪客中心", "一號客運大樓", "機場博覽館"]
+      }
+    ];
+
+    const PA_SCRIPTS = {
+      alight: "如要落車，請於到站前提早撳鐘。落車時，請緊記帶齊你嘅隨身物品，多謝合作。",
+      handrail: "車廂行駛期間，請緊握扶手，切勿喺車廂內走動，多謝合作。",
+      movein: "請盡量行入車廂中間，保持車門通道暢通，多謝合作。"
+    };
+
+    // ====== 狀態變數 ======
+    let voiceEnabled = localStorage.getItem("hkbus_voice") !== "off";
+    let sfxEnabled = localStorage.getItem("hkbus_sfx") !== "off";
+    let routeIdx = 0;
+    let stopIdx = 0;
+    let speed = 0;          // km/h (0 - 75)
+    let distToStop = 320;   // 米
+    let segTotal = 320;
+    let pax = 14;
+    let score = 100;
+    let bellLit = false;
+    let frontDoorOpen = false;
+    let rearDoorOpen = false;
+    let preAnnounced = false;
+    let gasHeld = false;
+    let brakeHeld = false;
+    let dashOffsets = [10, 45, 80];
+
+    // ====== Web Audio 車廂真實合成音效（落車叮噹鐘、氣門聲、關門嗶嗶聲） ======
+    let audioCtx = null;
+    function getCtx() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+      return audioCtx;
+    }
+
+    function playTone(freq, type, dur, delay = 0, vol = 0.16) {
+      if (!sfxEnabled) return;
+      const ctx = getCtx();
+      if (!ctx) return;
+      const t = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.exponentialRampToValueAtTime(vol, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.03);
+    }
+
+    // 氣動車門「唓—」氣壓聲
+    function playAirHiss() {
+      if (!sfxEnabled) return;
+      const ctx = getCtx();
+      if (!ctx) return;
+      const bufferSize = ctx.sampleRate * 0.28;
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.1));
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.value = 1800;
+      const gain = ctx.createGain();
+      gain.gain.value = 0.15;
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start();
+    }
+
+    const BUS_SFX = {
+      // 報站前雙音叮噹 Chime
+      chime() {
+        playTone(659.25, "sine", 0.35, 0, 0.15);
+        playTone(523.25, "sine", 0.48, 0.26, 0.15);
+      },
+      // 乘客撳落車鐘「叮！」清脆電鐘聲
+      stopBell() {
+        playTone(1318.5, "triangle", 0.55, 0, 0.22);
+        playTone(2637, "sine", 0.32, 0, 0.08);
+      },
+      doorOpen() {
+        playAirHiss();
+      },
+      doorClose() {
+        playTone(980, "square", 0.11, 0, 0.09);
+        playTone(980, "square", 0.11, 0.18, 0.09);
+        setTimeout(playAirHiss, 260);
+      }
+    };
+
+    // ====== 廣東話人聲語音報站（可隨時選擇講唔講嘢） ======
+    let subTimer = null;
+    function showSubtitle(text) {
+      const box = document.getElementById("subtitleBox");
+      box.textContent = "📢 " + text;
+      box.classList.add("show");
+      clearTimeout(subTimer);
+      subTimer = setTimeout(() => box.classList.remove("show"), 4500);
+    }
+
+    function speakCantonese(text, withChime = true) {
+      showSubtitle(text);
+      if (withChime) BUS_SFX.chime();
+
+      // 如果玩家揀咗「唔講嘢（語音：關）」，就只播叮噹音效同顯示字幕，唔讀出人聲
+      if (!voiceEnabled || !("speechSynthesis" in window)) return;
+
+      window.speechSynthesis.cancel();
+      setTimeout(() => {
+        const utter = new SpeechSynthesisUtterance(text);
+        const voices = window.speechSynthesis.getVoices();
+        const hkVoice = voices.find(v => /zh[-_](HK|TW)|yue|cantonese/i.test(v.lang + v.name));
+        if (hkVoice) utter.voice = hkVoice;
+        utter.lang = "zh-HK";
+        utter.rate = 0.96;
+        utter.pitch = 1.03;
+        window.speechSynthesis.speak(utter);
+      }, withChime ? 520 : 40);
+    }
+
+    function toggleVoice() {
+      voiceEnabled = !voiceEnabled;
+      localStorage.setItem("hkbus_voice", voiceEnabled ? "on" : "off");
+      if (!voiceEnabled && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+      syncToggleButtons();
+    }
+
+    function toggleSfx() {
+      sfxEnabled = !sfxEnabled;
+      localStorage.setItem("hkbus_sfx", sfxEnabled ? "on" : "off");
+      syncToggleButtons();
+      if (sfxEnabled) BUS_SFX.stopBell();
+    }
+
+    function syncToggleButtons() {
+      const vBtn = document.getElementById("voiceToggleBtn");
+      const sBtn = document.getElementById("sfxToggleBtn");
+      vBtn.textContent = voiceEnabled ? "🗣️ 語音: 開" : "🤐 語音: 關";
+      vBtn.classList.toggle("on", voiceEnabled);
+      sBtn.textContent = sfxEnabled ? "🔔 音效: 開" : "🔇 音效: 關";
+      sBtn.classList.toggle("on", sfxEnabled);
+    }
+
+    // ====== 報站與車廂廣播動作 ======
+    function announceNextStop(includeReminder = false) {
+      const r = ROUTES[routeIdx];
+      const stopName = r.stops[stopIdx];
+      document.getElementById("nextStopDisplay").textContent = "下一站：" + stopName;
+      const line = includeReminder
+        ? `下一站係，${stopName}。${PA_SCRIPTS.alight}`
+        : `下一站，${stopName}。`;
+      speakCantonese(line, true);
+    }
+
+    function playNotice(key) {
+      if (PA_SCRIPTS[key]) {
+        speakCantonese(PA_SCRIPTS[key], true);
+      }
+    }
+
+    // ====== 車門與行車控制 ======
+    function toggleFrontDoor() {
+      if (speed > 2) {
+        showSubtitle("⚠️ 行車期間請先煞停巴士再開頭門！");
+        return;
+      }
+      frontDoorOpen = !frontDoorOpen;
+      if (frontDoorOpen) BUS_SFX.doorOpen(); else BUS_SFX.doorClose();
+      updateDoorUI();
+      checkBoardingAtStop();
+    }
+
+    function toggleRearDoor() {
+      if (speed > 2) {
+        showSubtitle("⚠️ 行車期間請先煞停巴士再開尾門！");
+        return;
+      }
+      rearDoorOpen = !rearDoorOpen;
+      if (rearDoorOpen) BUS_SFX.doorOpen(); else BUS_SFX.doorClose();
+      updateDoorUI();
+      checkBoardingAtStop();
+    }
+
+    function updateDoorUI() {
+      const fBtn = document.getElementById("frontDoorBtn");
+      const rBtn = document.getElementById("rearDoorBtn");
+      fBtn.classList.toggle("open", frontDoorOpen);
+      rBtn.classList.toggle("open", rearDoorOpen);
+      document.getElementById("frontDoorState").textContent = frontDoorOpen ? "開啟中" : "已關";
+      document.getElementById("rearDoorState").textContent = rearDoorOpen ? "開啟中" : "已關";
+    }
+
+    function setBell(state) {
+      bellLit = state;
+      document.getElementById("stopLamp").classList.toggle("lit", bellLit);
+      if (bellLit) BUS_SFX.stopBell();
+    }
+
+    function checkBoardingAtStop() {
+      if (distToStop <= 18 && speed === 0 && (frontDoorOpen || rearDoorOpen)) {
+        const r = ROUTES[routeIdx];
+        const arrivedName = r.stops[stopIdx];
+        const off = bellLit ? Math.min(pax, Math.floor(2 + Math.random() * 6)) : 0;
+        const on = stopIdx < r.stops.length - 1 ? Math.floor(2 + Math.random() * 7) : 0;
+        pax = Math.max(0, pax - off + on);
+        score += 15;
+        setBell(false);
+
+        document.getElementById("paxVal").textContent = pax + " 人";
+        document.getElementById("scoreVal").textContent = String(score);
+
+        // 推進去下一站
+        if (stopIdx < r.stops.length - 1) {
+          stopIdx++;
+          segTotal = 320;
+          distToStop = segTotal;
+          preAnnounced = false;
+          document.getElementById("nextStopDisplay").textContent = "已到站：" + arrivedName + "（關門繼續行程）";
+          speakCantonese(`${arrivedName}到了。落車時，請緊記帶齊你嘅隨身物品，多謝合作。`, false);
+        } else {
+          // 到達總站折返
+          stopIdx = 0;
+          pax = Math.floor(8 + Math.random() * 10);
+          segTotal = 320;
+          distToStop = segTotal;
+          preAnnounced = false;
+          speakCantonese(`本班車已經到達總站${arrivedName}，請所有乘客落車，並緊記帶齊你嘅隨身物品，多謝乘搭。`, true);
+        }
+        updateRouteHUD();
+      }
+    }
+
+    function changeRoute() {
+      routeIdx = Number(document.getElementById("routeSelect").value);
+      stopIdx = 1;
+      speed = 0;
+      segTotal = 320;
+      distToStop = 320;
+      preAnnounced = false;
+      frontDoorOpen = false;
+      rearDoorOpen = false;
+      setBell(false);
+      updateDoorUI();
+      updateRouteHUD();
+      announceNextStop(false);
+    }
+
+    function updateRouteHUD() {
+      const r = ROUTES[routeIdx];
+      document.getElementById("ledRoute").textContent = r.num;
+      document.getElementById("ledDestZh").textContent = r.destZh;
+      document.getElementById("ledDestEn").textContent = r.destEn;
+      document.getElementById("nextStopDisplay").textContent = "下一站：" + r.stops[stopIdx];
+      document.getElementById("poleLabel").textContent = r.stops[stopIdx];
+      document.getElementById("stopIndexTxt").textContent = `${stopIdx + 1} / ${r.stops.length} 站`;
+    }
+
+    // 綁定油門與煞車長按
+    function bindPedal(id, setter) {
+      const el = document.getElementById(id);
+      const start = e => { e.preventDefault(); getCtx(); setter(true); };
+      const end = e => { e.preventDefault(); setter(false); };
+      el.addEventListener("touchstart", start, { passive: false });
+      el.addEventListener("touchend", end, { passive: false });
+      el.addEventListener("touchcancel", end);
+      el.addEventListener("mousedown", start);
+      window.addEventListener("mouseup", () => setter(false));
+    }
+
+    bindPedal("gasBtn", v => {
+      if (v && (frontDoorOpen || rearDoorOpen)) {
+        showSubtitle("⚠️ 車門未關妥！請先關晒頭門同尾門先好開車！");
+        gasHeld = false;
+        return;
+      }
+      gasHeld = v;
+    });
+    bindPedal("brakeBtn", v => { brakeHeld = v; });
+
+    // 主行車物理循環 (60fps)
+    let lastTs = performance.now();
+    function gameLoop(now) {
+      const dt = Math.min(0.05, (now - lastTs) / 1000);
+      lastTs = now;
+
+      if (gasHeld && !frontDoorOpen && !rearDoorOpen) {
+        speed = Math.min(72, speed + 26 * dt);
+      } else if (brakeHeld) {
+        speed = Math.max(0, speed - 48 * dt);
+      } else {
+        speed = Math.max(0, speed - 9 * dt);
+      }
+
+      if (speed > 0) {
+        const metersMoved = (speed / 3.6) * dt * 2.2;
+        distToStop = Math.max(0, distToStop - metersMoved);
+
+        // 馬路虛線移動感
+        for (let i = 0; i < 3; i++) {
+          dashOffsets[i] = (dashOffsets[i] + speed * dt * 1.45) % 105;
+          document.getElementById("dash" + i).style.top = (dashOffsets[i] - 10) + "%";
+        }
+
+        // 距離車站 210 米自動報「下一站」並隨機有乘客撳鐘
+        if (!preAnnounced && distToStop <= 210) {
+          preAnnounced = true;
+          announceNextStop(true);
+          if (pax > 0 && Math.random() < 0.82) {
+            setTimeout(() => { if (!bellLit) setBell(true); }, 1800);
+          }
+        }
+
+        // 飛站扣分檢測
+        if (distToStop === 0 && speed > 22) {
+          if (bellLit) {
+            score = Math.max(0, score - 10);
+            document.getElementById("scoreVal").textContent = String(score);
+            showSubtitle("⚠️ 有客撳咗鐘但飛站！扣 10 分！");
+          }
+          const r = ROUTES[routeIdx];
+          stopIdx = (stopIdx + 1) % r.stops.length;
+          distToStop = segTotal;
+          preAnnounced = false;
+          setBell(false);
+          updateRouteHUD();
+        }
+      }
+
+      // 更新巴士站牌遠近縮放
+      const pole = document.getElementById("stopPole");
+      if (distToStop < 160) {
+        const ratio = 1 - distToStop / 160;
+        pole.style.opacity = "1";
+        pole.style.transform = `scale(${0.45 + ratio * 0.85}) translateY(${ratio * 26}px)`;
+      } else {
+        pole.style.opacity = "0";
+      }
+
+      document.getElementById("speedVal").textContent = String(Math.round(speed));
+      document.getElementById("distTxt").textContent =
+        distToStop <= 15 ? "✅ 已入站（請煞停開門）" : `距站 ${Math.round(distToStop)}m`;
+      const pct = Math.min(100, Math.max(0, ((segTotal - distToStop) / segTotal) * 100));
+      document.getElementById("progFill").style.width = pct + "%";
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    // 條款彈窗控制
+    function openModal(id) { document.getElementById(id).classList.add("open"); }
+    function closeModal(id) { document.getElementById(id).classList.remove("open"); }
+    function acceptLegal() {
+      localStorage.setItem("hkbus_legal_ok", "1");
+      closeModal("legalModal");
+      getCtx();
+    }
+
+    // 初始化
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
+    }
+    syncToggleButtons();
+    stopIdx = 1;
+    updateRouteHUD();
+    if (!localStorage.getItem("hkbus_legal_ok")) {
+      openModal("legalModal");
+    }
+    requestAnimationFrame(gameLoop);
+  </script>
+</body>
+</html>
