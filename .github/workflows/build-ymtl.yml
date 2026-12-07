@@ -1,0 +1,235 @@
+name: Build YMTL
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+jobs:
+  build-ymtl:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK 35 and Gradle 8.7
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKM=$(find "$SDK_ROOT" -name sdkmanager | head -n 1)
+          (yes | "$SDKM" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1) || true
+          "$SDKM" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
+          curl -fsSL https://services.gradle.org/distributions/gradle-8.7-bin.zip -o /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /tmp/
+
+      - name: Assemble YMTL Build Workspace
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          python3 - << 'PYEOF'
+          import os, shutil, struct, subprocess, zlib
+          ws = os.environ["GITHUB_WORKSPACE"]
+          sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+          ver_code = int(os.environ.get("BUILD_NUMBER", "1")) + 10
+          base = "/tmp/ymtl-build"
+          os.makedirs(f"{base}/app/src/main/java/com/yautin/ymtl", exist_ok=True)
+          os.makedirs(f"{base}/app/src/main/assets", exist_ok=True)
+          os.makedirs(f"{base}/app/src/main/res/mipmap-xxhdpi", exist_ok=True)
+
+          def write_lines(path, lines):
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write("\n".join(lines) + "\n")
+
+          write_lines(f"{base}/local.properties", [f"sdk.dir={sdk}"])
+          write_lines(f"{base}/gradle.properties", [
+              "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8",
+              "android.useAndroidX=true"
+          ])
+          write_lines(f"{base}/settings.gradle", [
+              "pluginManagement {",
+              "    repositories { google(); mavenCentral(); gradlePluginPortal() }",
+              "}",
+              "dependencyResolutionManagement {",
+              "    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)",
+              "    repositories { google(); mavenCentral() }",
+              "}",
+              "rootProject.name = 'YMTL'",
+              "include ':app'"
+          ])
+          write_lines(f"{base}/build.gradle", [
+              "plugins {",
+              "    id 'com.android.application' version '8.5.2' apply false",
+              "}"
+          ])
+          write_lines(f"{base}/app/build.gradle", [
+              "plugins { id 'com.android.application' }",
+              "android {",
+              "    namespace 'com.yautin.ymtl'",
+              "    compileSdk 35",
+              "    defaultConfig {",
+              "        applicationId 'com.yautin.ymtl'",
+              "        minSdk 24",
+              "        targetSdk 35",
+              f"        versionCode {ver_code}",
+              f"        versionName '1.0.{ver_code}'",
+              "    }",
+              "    signingConfigs {",
+              "        release {",
+              "            storeFile file('../ymtl-release.keystore')",
+              "            storePassword 'ymtl2026'",
+              "            keyAlias 'ymtl'",
+              "            keyPassword 'ymtl2026'",
+              "            v1SigningEnabled true",
+              "            v2SigningEnabled true",
+              "        }",
+              "    }",
+              "    buildTypes {",
+              "        release {",
+              "            signingConfig signingConfigs.release",
+              "            minifyEnabled false",
+              "            shrinkResources false",
+              "        }",
+              "    }",
+              "    compileOptions {",
+              "        sourceCompatibility JavaVersion.VERSION_17",
+              "        targetCompatibility JavaVersion.VERSION_17",
+              "    }",
+              "}",
+              "dependencies {}"
+          ])
+          write_lines(f"{base}/app/src/main/AndroidManifest.xml", [
+              '<?xml version="1.0" encoding="utf-8"?>',
+              '<manifest xmlns:android="http://schemas.android.com/apk/res/android">',
+              '    <uses-permission android:name="android.permission.INTERNET" />',
+              '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
+              '    <application',
+              '        android:allowBackup="true"',
+              '        android:icon="@mipmap/ic_launcher"',
+              '        android:roundIcon="@mipmap/ic_launcher_round"',
+              '        android:label="YMTL"',
+              '        android:usesCleartextTraffic="true"',
+              '        android:hardwareAccelerated="true"',
+              '        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">',
+              '        <activity',
+              '            android:name=".MainActivity"',
+              '            android:exported="true"',
+              '            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"',
+              '            android:windowSoftInputMode="adjustResize">',
+              '            <intent-filter>',
+              '                <action android:name="android.intent.action.MAIN" />',
+              '                <category android:name="android.intent.category.LAUNCHER" />',
+              '            </intent-filter>',
+              '        </activity>',
+              '    </application>',
+              '</manifest>'
+          ])
+          write_lines(f"{base}/app/src/main/java/com/yautin/ymtl/MainActivity.java", [
+              "package com.yautin.ymtl;",
+              "import android.app.Activity;",
+              "import android.graphics.Color;",
+              "import android.os.Bundle;",
+              "import android.view.ViewGroup;",
+              "import android.view.Window;",
+              "import android.view.WindowManager;",
+              "import android.webkit.WebChromeClient;",
+              "import android.webkit.WebSettings;",
+              "import android.webkit.WebView;",
+              "import android.webkit.WebViewClient;",
+              "import android.widget.FrameLayout;",
+              "public class MainActivity extends Activity {",
+              "    private WebView webView;",
+              "    @Override",
+              "    @SuppressWarnings(\"deprecation\")",
+              "    protected void onCreate(Bundle savedInstanceState) {",
+              "        super.onCreate(savedInstanceState);",
+              "        requestWindowFeature(Window.FEATURE_NO_TITLE);",
+              "        Window w = getWindow();",
+              "        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);",
+              "        w.setStatusBarColor(Color.parseColor(\"#0b1020\"));",
+              "        w.setNavigationBarColor(Color.parseColor(\"#0b1020\"));",
+              "        FrameLayout root = new FrameLayout(this);",
+              "        root.setBackgroundColor(Color.parseColor(\"#0b1020\"));",
+              "        root.setFitsSystemWindows(true);",
+              "        webView = new WebView(this);",
+              "        webView.setBackgroundColor(Color.parseColor(\"#0b1020\"));",
+              "        root.addView(webView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));",
+              "        setContentView(root);",
+              "        WebSettings s = webView.getSettings();",
+              "        s.setJavaScriptEnabled(true);",
+              "        s.setDomStorageEnabled(true);",
+              "        s.setDatabaseEnabled(true);",
+              "        s.setLoadsImagesAutomatically(true);",
+              "        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);",
+              "        webView.setWebViewClient(new WebViewClient());",
+              "        webView.setWebChromeClient(new WebChromeClient());",
+              "        webView.loadUrl(\"file:///android_asset/index.html\");",
+              "    }",
+              "    @Override",
+              "    @SuppressWarnings(\"deprecation\")",
+              "    public void onBackPressed() {",
+              "        if (webView != null && webView.canGoBack()) {",
+              "            webView.goBack();",
+              "            return;",
+              "        }",
+              "        super.onBackPressed();",
+              "    }",
+              "}"
+          ])
+          for fname in os.listdir(ws):
+              src = os.path.join(ws, fname)
+              if os.path.isfile(src) and not fname.startswith("."):
+                  shutil.copyfile(src, f"{base}/app/src/main/assets/{fname}")
+          def make_fallback_png(w, h):
+              raw = b"".join(b"\x00" + b"\x1d\x4e\xd8\xff" * w for _ in range(h))
+              def chunk(tag, data):
+                  return struct.pack("!I", len(data)) + tag + data + struct.pack("!I", zlib.crc32(tag + data) & 0xffffffff)
+              return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack("!IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+          icon_bytes = None
+          for ic in ["icon-512.png", "icon-192.png", "icon.png"]:
+              p = os.path.join(ws, ic)
+              if os.path.isfile(p):
+                  try:
+                      subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", p, "-vf", "scale=192:192", "/tmp/ymtl_icon.png"], check=True)
+                      data = open("/tmp/ymtl_icon.png", "rb").read()
+                      if data[:8] == b"\x89PNG\r\n\x1a\n":
+                          icon_bytes = data
+                          break
+                  except Exception:
+                      data = open(p, "rb").read()
+                      if data[:8] == b"\x89PNG\r\n\x1a\n":
+                          icon_bytes = data
+                          break
+          if not icon_bytes:
+              icon_bytes = make_fallback_png(192, 192)
+          for target in ["ic_launcher.png", "ic_launcher_round.png"]:
+              with open(f"{base}/app/src/main/res/mipmap-xxhdpi/{target}", "wb") as f:
+                  f.write(icon_bytes)
+          PYEOF
+
+      - name: Run Gradle Build for YMTL
+        run: |
+          if [ -f "$GITHUB_WORKSPACE/ymtl-release.keystore" ]; then
+            cp "$GITHUB_WORKSPACE/ymtl-release.keystore" /tmp/ymtl-build/ymtl-release.keystore
+          else
+            keytool -genkeypair -v -keystore /tmp/ymtl-build/ymtl-release.keystore -alias ymtl -keyalg RSA -keysize 2048 -validity 10000 -storepass ymtl2026 -keypass ymtl2026 -dname "CN=YMTL, OU=BusSim, O=YMTL, L=Hong Kong, ST=Hong Kong, C=HK"
+          fi
+          mkdir -p /tmp/ymtl-artifacts
+          cd /tmp/ymtl-build
+          /tmp/gradle-8.7/bin/gradle assembleRelease bundleRelease --no-daemon
+          cp "$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)" /tmp/ymtl-artifacts/YMTL-Release.apk
+          cp "$(find app/build/outputs/bundle/release -name "*.aab" | head -n 1)" /tmp/ymtl-artifacts/YMTL-Release.aab
+          cp ymtl-release.keystore /tmp/ymtl-artifacts/ymtl-release.keystore
+
+      - name: Upload YMTL Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: YMTL-Build-Output
+          path: /tmp/ymtl-artifacts/
+          retention-days: 90
